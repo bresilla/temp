@@ -1,0 +1,15 @@
+.local/
+.DS_Store
+*.swp
+
+!templates/
+!templates/**
+!agents/
+!agents/**
+!skills/
+!skills/**
+!rules/
+!rules/**
+!temp.toml
+!README.md
+!.gitignore
