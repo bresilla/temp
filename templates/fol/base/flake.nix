@@ -9,9 +9,9 @@
   };
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs?rev=4c1018dae018162ec878d42fec712642d214fdfa";
-    flake-utils.url = "github:numtide/flake-utils";
     fol.url = "github:fol-lang/fol";
+    nixpkgs.follows = "fol/nixpkgs";
+    flake-utils.url = "github:numtide/flake-utils";
   };
 
   outputs =
@@ -25,6 +25,7 @@
         devShells.default = pkgs.mkShell {
           packages = [
             fol.packages.${system}.default
+            pkgs.mdbook
             pkgs.git-cliff
             pkgs.clang
             pkgs.mold

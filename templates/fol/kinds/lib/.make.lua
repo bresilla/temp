@@ -42,16 +42,6 @@ local function grouped(n)
   return out
 end
 
-local function linkage(path)
-  local segments = oslo.run{ "readelf", "-l", path, capture = true }
-  if not segments.ok then return nil end
-  local dynamic = oslo.run{ "readelf", "-d", path, capture = true }
-  if (segments.out or ""):find("program interpreter") or (dynamic.out or ""):find("NEEDED") then
-    return "dynamic"
-  end
-  return "static"
-end
-
 local function report(path)
   local stat = oslo.fs.stat(path)
   if not stat then return end
@@ -59,17 +49,10 @@ local function report(path)
 
   print("")
   print(oslo.ui.title(("%s %s   %s"):format(NAME, VERSION, megabytes)))
-  line("binary", path)
+  line("library", path)
   line("size", megabytes .. dim("   " .. grouped(stat.size) .. " bytes"))
-
-  local kind = linkage(path)
-  if kind == "static" then
-    line("linking", oslo.ui.style("✓ static", { fg = "green" }) ..
-                    dim("   no runtime dependencies"))
-  elseif kind == "dynamic" then
-    line("linking", oslo.ui.style("dynamic", { fg = "yellow" }) ..
-                    dim("   needs a matching libc on the target machine"))
-  end
+  line("archive", oslo.ui.style("✓ static", { fg = "green" }) ..
+                  dim("   static library archive"))
   print("")
 end
 
@@ -79,7 +62,7 @@ end
 
 local function fol_sources()
   local cmd = { "find", "build.fol" }
-  for _, dir in ipairs({ "src", "cmd", "examples", "test" }) do
+  for _, dir in ipairs({ "src", "examples", "test" }) do
     if oslo.fs.stat(dir .. "/") then
       cmd[#cmd + 1] = dir
     end
@@ -127,77 +110,23 @@ make.recipe{
   end,
 }
 
------------------------------------------------------------------- configuration
-
-local function project_root()
-  local top = oslo.run{ "git", "rev-parse", "--show-toplevel", capture = true }
-  local path = top.ok and (top.out or ""):match("^%s*(.-)%s*$") or ""
-  if path ~= "" then return path end
-  return oslo.sys.pwd()
-end
-
-make.recipe{
-  name = "configs",
-  desc = "install config/ into $XDG_CONFIG_HOME/{{kebab_name}}",
-  params = { { "--dest", desc = "somewhere other than the config directory" } },
-  run = function(a)
-    local top = project_root()
-    local source = top .. "/config"
-    if not oslo.fs.stat(source .. "/") then
-      print("no config/ in " .. top .. "; nothing to install")
-      return
-    end
-    need("rsync", "rsync is not installed; install it first")
-
-    local dest = a.dest
-    if not dest then
-      local config = os.getenv("XDG_CONFIG_HOME")
-      if not config or config == "" then config = os.getenv("HOME") .. "/.config" end
-      dest = config .. "/" .. NAME
-    end
-    sh.mkdir("-p", dest)
-
-    local synced = 0
-    for _, path in ipairs(oslo.fs.glob(source .. "/*")) do
-      local name = oslo.path.name(path)
-      if oslo.fs.stat(path .. "/") then
-        sh.mkdir("-p", dest .. "/" .. name)
-        sh.rsync("-a", "--delete", path .. "/", dest .. "/" .. name .. "/")
-      else
-        sh.rsync("-a", path, dest .. "/" .. name)
-      end
-      synced = synced + 1
-    end
-    print(("%d entr%s -> %s"):format(synced, synced == 1 and "y" or "ies", dest))
-  end,
-}
-
 ---------------------------------------------------------------------------- fol
 
 make.recipe{
+  name = "fetch",
+  desc = "fetch git package dependencies",
+  run = function() sh.fol("pack", "fetch") end,
+}
+
+make.recipe{
   name = "build",
-  desc = "the binary",
+  desc = "the static library",
   run = function()
     sh.fol("code", "--profile", PROFILE, "build")
-    report(".fol/install/bin/" .. NAME)
+    report(".fol/install/lib/lib" .. NAME .. ".a")
   end,
 }
 make.alias("b", "build")
-
-make.recipe{
-  name = "run",
-  desc = "run it: bare words pass through, flags go in --args",
-  params = { { "--args", desc = "a quoted argument string, for arguments starting with a dash" } },
-  run = function(a)
-    local argv = { "code", "run", "--" }
-    for _, word in ipairs(a.rest or {}) do argv[#argv + 1] = word end
-    if type(a.args) == "string" then
-      for word in a.args:gmatch("%S+") do argv[#argv + 1] = word end
-    end
-    sh.fol(table.unpack(argv))
-  end,
-}
-make.alias("r", "run")
 
 make.recipe{
   name = "test",
@@ -245,11 +174,20 @@ make.recipe{
 }
 
 make.recipe{
+  name = "book",
+  desc = "build the mdBook documentation",
+  run = function()
+    need("mdbook", "mdbook is not installed; install it or enter nix develop")
+    sh.mdbook("build", "book")
+  end,
+}
+
+make.recipe{
   name = "clean",
   desc = "remove every build output",
   run = function()
     oslo.run{ "fol", "tool", "clean" }
-    sh.rm("-rf", ".fol", NAME)
+    sh.rm("-rf", ".fol", "book/book", NAME)
   end,
 }
 
@@ -258,19 +196,20 @@ make.alias("c", "compile")
 
 make.recipe{
   name = "install",
-  desc = "put the binary in $PREFIX/bin",
+  desc = "put the static library in $PREFIX/lib",
   deps = { "build" },
   run = function()
-    sh.install("-d", PREFIX .. "/bin")
-    sh.install("-m", "0755", ".fol/install/bin/" .. NAME, PREFIX .. "/bin/" .. NAME)
-    print("installed -> " .. PREFIX .. "/bin/" .. NAME)
+    local lib = "lib" .. NAME .. ".a"
+    sh.install("-d", PREFIX .. "/lib")
+    sh.install("-m", "0644", ".fol/install/lib/" .. lib, PREFIX .. "/lib/" .. lib)
+    print("installed -> " .. PREFIX .. "/lib/" .. lib)
   end,
 }
 
 make.recipe{
   name = "uninstall",
-  desc = "take it back out of $PREFIX/bin",
-  run = function() sh.rm("-f", PREFIX .. "/bin/" .. NAME) end,
+  desc = "take it back out of $PREFIX/lib",
+  run = function() sh.rm("-f", PREFIX .. "/lib/lib" .. NAME .. ".a") end,
 }
 
 make.recipe{ name = "verify", desc = "the whole local gate", deps = { "fmt-check", "check", "test" } }

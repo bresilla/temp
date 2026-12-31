@@ -1,7 +1,7 @@
 local temp = require("temp")
 
 temp.template("fol", {
-  description = "Pure-FOL library (--lib default) or CLI app (--bin) with build.fol, .make.lua, cached flake.nix, and tests",
+  description = "Pure-FOL library (--lib default) or CLI app (--bin) with build.fol, .make.lua, cached flake.nix, mdbook, and tests",
   language = "fol",
   framework = "library",
   tags = { "builtin", "fol", "library", "cli" },
